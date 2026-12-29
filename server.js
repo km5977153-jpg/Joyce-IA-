@@ -1,236 +1,95 @@
-import "dotenv/config";
-import express from "express";
-import helmet from "helmet";
-import rateLimit from "express-rate-limit";
-import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
-import { promises as fs } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+// Joyce IA : serveur sans dépendance (Node 20.12+)
+const http=require('http'),fs=require('fs'),crypto=require('crypto'),path=require('path');
+try{process.loadEnvFile()}catch{}
+const {PORT=3000,GEMINI_API_KEY,GEMINI_MODEL='',ADMIN_SECRET,GOOGLE_CLIENT_ID=''}=process.env;
+if(!ADMIN_SECRET||ADMIN_SECRET.length<6){console.error('ADMIN_SECRET requis (6 caractères minimum)');process.exit(1)}
+// Page de l'application intégrée (copie compressée de public/index.html)
+const PAGE=require('zlib').gunzipSync(Buffer.from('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','base64'));
+const DB=path.join(__dirname,'data.json');
+const DEF={colors:{bg:'#fbf6f1',surface:'#ffffff',text:'#35241e',muted:'#7d685f',primary:'#6b4235',accent:'#c4553f',plus:'#111111',userBubble:'#f4ddd4',aiBubble:'#ffffff',border:'#eadbd2'},
+name:'Joyce IA',subtitle:'L’intelligence partenaire',welcome:'Bonjour, je suis Joyce.',help:'Écrivez ou parlez, nous avançons ensemble.',
+suggestions:['Aide-moi à organiser ma journée','Explique-moi un sujet simplement','Rédige un message'],showSuggestions:true,suggestionsFirst:true,radius:18,
+voice:{name:'',rate:1,pitch:1,volume:1,autoRead:false},model:GEMINI_MODEL,imageModel:process.env.GEMINI_IMAGE_MODEL||'',temperature:0.7,system:'Tu es Joyce, une partenaire chaleureuse et claire. Réponds en français.',maintenance:false,icon:'orb',iconImage:'',search:true,freeLimit:20,price:'',payInfo:'',greeting:'Bonjour, je suis Joyce IA, une intelligence artificielle développée par Joyce.'};
+let db={config:DEF,history:[],audit:[]};
+try{db=JSON.parse(fs.readFileSync(DB))}catch(e){if(e.code!=='ENOENT')throw e}
+db.config={...DEF,...db.config};db.users||={};
+const save=()=>{fs.writeFileSync(DB+'.tmp',JSON.stringify(db));fs.renameSync(DB+'.tmp',DB)};
+const clients=new Set(),sessions=new Map(),hits=new Map();
+const pub=()=>{const {system,model,imageModel,temperature,...c}=db.config;return {...c,clientId:GOOGLE_CLIENT_ID}};
+const apiKey=()=>db.apiKey||GEMINI_API_KEY;
+const view=()=>({...db,apiKey:undefined,hasKey:!!apiKey()});
+const users=new Map();
+const push=()=>clients.forEach(r=>r.write(`data: ${JSON.stringify(pub())}\n\n`));
+setInterval(()=>clients.forEach(r=>r.write(':\n\n')),25000);
+const limit=(k,max,ms)=>{const t=Date.now(),a=(hits.get(k)||[]).filter(x=>t-x<ms);a.push(t);hits.set(k,a);return a.length>max};
+const send=(r,code,o)=>{r.writeHead(code,{'Content-Type':'application/json','Cache-Control':'no-store'});r.end(JSON.stringify(o))};
+const body=(q,max)=>new Promise((ok,ko)=>{let n=0,a=[];q.on('data',d=>{n+=d.length;if(n>max){ko(Error('Envoi trop volumineux'));q.destroy()}else a.push(d)});q.on('end',()=>{try{ok(JSON.parse(Buffer.concat(a)||'{}'))}catch(e){ko(e)}})});
+const hash=s=>crypto.createHash('sha256').update(String(s)).digest();
+function clean(c){const o={};for(const k in DEF){const d=DEF[k],v=c?.[k];
+ if(k==='colors'){o[k]={};for(const x in d)o[k][x]=/^#[0-9a-f]{6}$/i.test(v?.[x])?v[x]:d[x]}
+ else if(k==='voice')o[k]={name:String(v?.name||'').slice(0,100),rate:num(v?.rate,.5,2,1),pitch:num(v?.pitch,0,2,1),volume:num(v?.volume,0,1,1),autoRead:!!v?.autoRead};
+ else if(k==='suggestions')o[k]=Array.isArray(v)?v.filter(Boolean).slice(0,6).map(s=>String(s).slice(0,120)):d;
+ else if(k==='iconImage')o[k]=/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/=]{1,270000}$/.test(v)?v:'';
+ else if(k==='freeLimit')o[k]=num(v,0,10000,20);
+ else if(k==='radius')o[k]=num(v,0,28,18);else if(k==='temperature')o[k]=num(v,0,2,.7);
+ else if(typeof d==='boolean')o[k]=!!v;else o[k]=String(v??d).slice(0,4000)}
+ return o}
+function num(v,a,b,d){v=Number(v);return Number.isFinite(v)?Math.min(b,Math.max(a,v)):d}
+function commit(cfg,ip,what){db.history=[{at:new Date().toISOString(),config:db.config},...db.history].slice(0,10);db.config=clean(cfg);db.audit=[{at:new Date().toISOString(),ip,what},...db.audit].slice(0,200);save();push()}
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const app = express();
-const PORT = Number(process.env.PORT || 3000);
-const DATA_DIR = path.join(__dirname, "data");
-const CONFIG_FILE = path.join(DATA_DIR, "config.json");
-const HISTORY_FILE = path.join(DATA_DIR, "history.json");
-
-if (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32) {
-  console.error("SESSION_SECRET must contain at least 32 characters. Copy .env.example to .env and configure it.");
-  process.exit(1);
-}
-if (!process.env.ADMIN_PASSWORD_HASH) {
-  console.error("ADMIN_PASSWORD_HASH is missing. Generate it with: npm run hash-admin -- \"your-password\"");
-  process.exit(1);
-}
-
-const defaultConfig = {
-  brandName: "Joyce IA",
-  subtitle: "L’intelligence partenaire",
-  welcome: "Bonjour, je suis Joyce.",
-  helper: "Comment puis-je vous aider aujourd’hui ?",
-  suggestions: ["Explique-moi un sujet", "Aide-moi à rédiger", "Fais une recherche"],
-  theme: {
-    background: "#fbf8f6", surface: "#ffffff", text: "#302a28",
-    muted: "#827874", primary: "#b66c59", accent: "#e7a18b",
-    userBubble: "#f0d9d1", aiBubble: "#ffffff", plusButton: "#292524",
-    border: "#eadfda"
-  },
-  voice: { enabled: true, autoRead: false, profile: "female", rate: 1, pitch: 1, volume: 1 },
-  modules: { suggestions: true, liveVoice: true },
-  model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
-  generation: { temperature: 0.7, maxOutputTokens: 2048 },
-  maintenance: false
-};
-
-async function readJson(file, fallback) {
-  try { return JSON.parse(await fs.readFile(file, "utf8")); }
-  catch { return fallback; }
-}
-async function writeJson(file, value) {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-  const temp = `${file}.tmp`;
-  await fs.writeFile(temp, JSON.stringify(value, null, 2), { mode: 0o600 });
-  await fs.rename(temp, file);
-}
-let config = { ...defaultConfig, ...(await readJson(CONFIG_FILE, {})) };
-config.theme = { ...defaultConfig.theme, ...(config.theme || {}) };
-config.voice = { ...defaultConfig.voice, ...(config.voice || {}) };
-config.modules = { ...defaultConfig.modules, ...(config.modules || {}) };
-let history = await readJson(HISTORY_FILE, []);
-let configVersions = await readJson(path.join(DATA_DIR, "config-versions.json"), []);
-
-app.disable("x-powered-by");
-app.use(helmet({ contentSecurityPolicy: false }));
-app.use(express.json({ limit: "8mb" }));
-app.use(express.static(path.join(__dirname, "public"), { extensions: ["html"] }));
-
-const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false });
-const chatLimiter = rateLimit({ windowMs: 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
-
-const sessions = new Map();
-function sessionToken() { return randomBytes(32).toString("hex"); }
-function setSessionCookie(res, token) {
-  const secure = process.env.COOKIE_SECURE === "true";
-  res.setHeader("Set-Cookie", `joyce_admin=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=3600${secure ? "; Secure" : ""}`);
-}
-function adminOnly(req, res, next) {
-  const token = (req.headers.cookie || "").split(";").map(x => x.trim()).find(x => x.startsWith("joyce_admin="))?.slice("joyce_admin=".length);
-  const expires = token ? sessions.get(token) : null;
-  if (!expires || expires < Date.now()) {
-    if (token) sessions.delete(token);
-    return res.status(401).json({ error: "Session administrateur expirée." });
-  }
-  next();
-}
-function verifyPassword(password) {
-  const [saltHex, hashHex] = String(process.env.ADMIN_PASSWORD_HASH).split(":");
-  if (!saltHex || !hashHex) return false;
-  const salt = Buffer.from(saltHex, "hex");
-  const expected = Buffer.from(hashHex, "hex");
-  const actual = scryptSync(password, salt, expected.length);
-  return actual.length === expected.length && timingSafeEqual(actual, expected);
-}
-function publicConfig(c) {
-  const copy = structuredClone(c);
-  return copy;
-}
-
-app.get("/api/health", (_req, res) => res.json({ ok: true, app: "Joyce IA" }));
-app.get("/api/config", (_req, res) => res.json(publicConfig(config)));
-
-app.post("/api/admin/login", loginLimiter, (req, res) => {
-  const password = String(req.body?.password || "");
-  if (!verifyPassword(password)) return res.status(401).json({ error: "Code administrateur incorrect." });
-  const token = sessionToken();
-  sessions.set(token, Date.now() + 60 * 60 * 1000);
-  setSessionCookie(res, token);
-  res.json({ ok: true });
-});
-app.post("/api/admin/logout", adminOnly, (req, res) => {
-  const token = (req.headers.cookie || "").split(";").map(x => x.trim()).find(x => x.startsWith("joyce_admin="))?.slice("joyce_admin=".length);
-  if (token) sessions.delete(token);
-  res.setHeader("Set-Cookie", "joyce_admin=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0");
-  res.json({ ok: true });
-});
-app.get("/api/admin/config", adminOnly, (_req, res) => res.json(config));
-app.put("/api/admin/config", adminOnly, async (req, res) => {
-  const incoming = req.body || {};
-  // Only allow known, safe configuration fields. Secrets cannot be changed/read here.
-  const next = {
-    ...config,
-    brandName: cleanText(incoming.brandName, 60, config.brandName),
-    subtitle: cleanText(incoming.subtitle, 100, config.subtitle),
-    welcome: cleanText(incoming.welcome, 180, config.welcome),
-    helper: cleanText(incoming.helper, 180, config.helper),
-    suggestions: Array.isArray(incoming.suggestions) ? incoming.suggestions.slice(0, 5).map(x => cleanText(x, 80, "")).filter(Boolean) : config.suggestions,
-    theme: { ...config.theme, ...safeTheme(incoming.theme) },
-    voice: { ...config.voice, ...safeVoice(incoming.voice) },
-    modules: { ...config.modules, ...safeModules(incoming.modules) },
-    model: cleanText(incoming.model, 100, config.model),
-    generation: { ...config.generation, ...safeGeneration(incoming.generation) },
-    maintenance: typeof incoming.maintenance === "boolean" ? incoming.maintenance : config.maintenance
-  };
-  configVersions.unshift({ at: new Date().toISOString(), config: config });
-  configVersions = configVersions.slice(0, 10);
-  await writeJson(path.join(DATA_DIR, "config-versions.json"), configVersions);
-  config = next;
-  await writeJson(CONFIG_FILE, config);
-  res.json({ ok: true, config });
-});
-app.get("/api/admin/versions", adminOnly, (_req, res) => res.json(configVersions.map((v, i) => ({ index: i, at: v.at }))));
-app.post("/api/admin/rollback/:index", adminOnly, async (req, res) => {
-  const index = Number(req.params.index);
-  if (!Number.isInteger(index) || !configVersions[index]) return res.status(404).json({ error: "Version introuvable." });
-  const previous = config;
-  configVersions.unshift({ at: new Date().toISOString(), config: previous });
-  config = configVersions[index].config;
-  configVersions = configVersions.slice(0, 10);
-  await writeJson(CONFIG_FILE, config);
-  await writeJson(path.join(DATA_DIR, "config-versions.json"), configVersions);
-  res.json({ ok: true, config });
-});
-
-app.get("/api/history", (req, res) => {
-  const userId = safeUserId(req.query.userId);
-  res.json(history.filter(x => x.userId === userId).slice(-100).reverse());
-});
-app.post("/api/history", async (req, res) => {
-  const userId = safeUserId(req.body?.userId);
-  const item = req.body?.item;
-  if (!item || typeof item !== "object") return res.status(400).json({ error: "Conversation invalide." });
-  history = history.filter(x => !(x.id === item.id && x.userId === userId));
-  history.push({ ...item, userId, updatedAt: new Date().toISOString() });
-  history = history.slice(-2000);
-  await writeJson(HISTORY_FILE, history);
-  res.json({ ok: true });
-});
-
-app.post("/api/chat", chatLimiter, async (req, res) => {
-  if (!process.env.GEMINI_API_KEY) return res.status(503).json({ error: "Gemini n’est pas configuré. Ajoutez GEMINI_API_KEY dans .env côté serveur." });
-  if (config.maintenance) return res.status(503).json({ error: "Joyce IA est momentanément en maintenance." });
-  const messages = Array.isArray(req.body?.messages) ? req.body.messages.slice(-20) : [];
-  if (!messages.length) return res.status(400).json({ error: "Message manquant." });
-  const contents = messages.map(m => ({
-    role: m.role === "assistant" ? "model" : "user",
-    parts: [{ text: String(m.text || "").slice(0, 12000) }]
-  })).filter(m => m.parts[0].text);
-  if (!contents.length) return res.status(400).json({ error: "Message vide." });
-  try {
-    const model = encodeURIComponent(config.model || "gemini-2.5-flash");
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`;
-    const upstream = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents,
-        generationConfig: {
-          temperature: Number(config.generation.temperature ?? 0.7),
-          maxOutputTokens: Number(config.generation.maxOutputTokens ?? 2048)
-        }
-      }),
-      signal: AbortSignal.timeout(60000)
-    });
-    const data = await upstream.json();
-    if (!upstream.ok) return res.status(502).json({ error: data?.error?.message || "Erreur du service IA." });
-    const answer = data?.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("") || "Je n’ai pas pu produire de réponse.";
-    res.json({ text: answer });
-  } catch (err) {
-    res.status(502).json({ error: "Impossible de joindre le service IA. Vérifiez la connexion puis réessayez." });
-  }
-});
-
-function cleanText(value, max, fallback) {
-  return typeof value === "string" ? value.trim().slice(0, max) : fallback;
-}
-function safeTheme(obj = {}) {
-  const out = {};
-  for (const key of ["background","surface","text","muted","primary","accent","userBubble","aiBubble","plusButton","border"]) {
-    if (typeof obj[key] === "string" && /^#[0-9a-fA-F]{6}$/.test(obj[key])) out[key] = obj[key];
-  }
-  return out;
-}
-function safeVoice(obj = {}) {
-  const out = {};
-  if (typeof obj.enabled === "boolean") out.enabled = obj.enabled;
-  if (typeof obj.autoRead === "boolean") out.autoRead = obj.autoRead;
-  if (["male","female"].includes(obj.profile)) out.profile = obj.profile;
-  for (const k of ["rate","pitch","volume"]) if (Number.isFinite(Number(obj[k]))) out[k] = Math.max(0.5, Math.min(2, Number(obj[k])));
-  return out;
-}
-function safeModules(obj = {}) {
-  const out = {};
-  for (const k of ["suggestions","liveVoice"]) if (typeof obj[k] === "boolean") out[k] = obj[k];
-  return out;
-}
-function safeGeneration(obj = {}) {
-  const out = {};
-  if (Number.isFinite(Number(obj.temperature))) out.temperature = Math.max(0, Math.min(2, Number(obj.temperature)));
-  if (Number.isFinite(Number(obj.maxOutputTokens))) out.maxOutputTokens = Math.max(128, Math.min(8192, Number(obj.maxOutputTokens)));
-  return out;
-}
-function safeUserId(value) {
-  const id = String(value || "guest").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
-  return id || "guest";
-}
-
-app.listen(PORT, () => console.log(`Joyce IA disponible sur le port ${PORT}`));
+http.createServer(async(q,r)=>{const u=q.url.split('?')[0],ip=q.socket.remoteAddress;
+try{
+ if(u==='/'){r.writeHead(200,{'Content-Type':'text/html; charset=utf-8','X-Frame-Options':'DENY'});return r.end(PAGE)}
+ if(u==='/api/config')return send(r,200,pub());
+ if(u==='/api/events'){r.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache','X-Accel-Buffering':'no'});clients.add(r);r.write(`data: ${JSON.stringify(pub())}\n\n`);return q.on('close',()=>clients.delete(r))}
+ if(u==='/api/auth'&&q.method==='POST'){
+  if(limit('a'+ip,20,6e5))return send(r,429,{error:'Trop de tentatives.'});
+  const {credential}=await body(q,1e4);const g=await fetch('https://oauth2.googleapis.com/tokeninfo?id_token='+encodeURIComponent(credential));const p=g.ok?await g.json():{};
+  if(!GOOGLE_CLIENT_ID||p.aud!==GOOGLE_CLIENT_ID||p.email_verified!=='true')return send(r,401,{error:'Connexion Google refusée.'});
+  const x=db.users[p.email]||={email:p.email,name:p.name,log:[]};if(x.blocked)return send(r,403,{error:'Compte bloqué.'});save();
+  const t=crypto.randomBytes(32).toString('hex');users.set(t,p.email);return send(r,200,{token:t,email:p.email})}
+ if(u==='/api/chat'&&q.method==='POST'){
+  if(db.config.maintenance)return send(r,503,{error:'Joyce est en maintenance.'});
+  if(limit('c'+ip,20,60000))return send(r,429,{error:'Trop de messages, patientez une minute.'});
+  let me;if(GOOGLE_CLIENT_ID){me=db.users[users.get(q.headers.authorization)];if(!me)return send(r,401,{error:'Connectez-vous avec Google.'});if(me.blocked)return send(r,403,{error:'Compte bloqué.'})}
+  if(!apiKey()||!db.config.model)return send(r,500,{error:'IA non configurée (clé ou modèle manquant).'});
+  const {messages=[],image}=await body(q,8e6);
+  const note=(role,text)=>{if(me){me.log=[...me.log,{at:Date.now(),role,text:String(text).slice(0,4000)}].slice(-200);save()}};
+  if(me&&!(me.premiumUntil>Date.now())){const day=new Date().toDateString();if(me.day!==day){me.day=day;me.count=0}
+   if(me.count>=db.config.freeLimit)return send(r,402,{error:`Limite gratuite atteinte. Premium : ${db.config.price}. ${db.config.payInfo}`});me.count++}
+  note('user',messages.at(-1)?.text||'');
+  const last=messages.at(-1);if(!image&&!last?.files?.length&&/^\s*(bonjour|bonsoir|salut|hello|coucou)(\s+joyce(\s+ia)?)?[\s!.,]*$/i.test(last?.text||'')){note('ai',db.config.greeting);r.writeHead(200,{'Content-Type':'text/plain; charset=utf-8'});return r.end(db.config.greeting)}
+  if(image){if(!db.config.imageModel)return send(r,500,{error:'Modèle d’image non configuré.'});
+   const g=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(db.config.imageModel)}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':apiKey()},body:JSON.stringify({contents:[{role:'user',parts:[{text:String(messages.at(-1)?.text||'')}]}],generationConfig:{responseModalities:['TEXT','IMAGE']}})});
+   const p=g.ok&&(await g.json()).candidates?.[0]?.content?.parts?.find(x=>x.inlineData);
+   if(!p)return send(r,502,{error:'Aucune image générée.'});
+   r.writeHead(200,{'Content-Type':'text/plain'});return r.end(`data:${p.inlineData.mimeType};base64,${p.inlineData.data}`)}
+  const contents=messages.slice(-20).map(m=>({role:m.role==='ai'?'model':'user',parts:[{text:String(m.text||' ')},...(m.files||[]).map(f=>({inlineData:{mimeType:f.type,data:f.data}}))]}));
+  const ac=new AbortController();r.on('close',()=>ac.abort());
+  const g=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(db.config.model)}:streamGenerateContent?alt=sse`,{method:'POST',signal:ac.signal,headers:{'Content-Type':'application/json','x-goog-api-key':apiKey()},body:JSON.stringify({...(db.config.search&&{tools:[{google_search:{}}]}),contents,systemInstruction:{parts:[{text:db.config.system}]},generationConfig:{temperature:db.config.temperature}})});
+  if(!g.ok){console.error(g.status,await g.text());return send(r,502,{error:'Le service IA a refusé la demande.'})}
+  r.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','X-Accel-Buffering':'no'});let buf='',full='';const dec=new TextDecoder();
+  for await(const chunk of g.body){buf+=dec.decode(chunk,{stream:true});const lines=buf.split('\n');buf=lines.pop();
+   for(const l of lines)if(l.startsWith('data:'))for(const p of JSON.parse(l.slice(5)).candidates?.[0]?.content?.parts||[])if(p.text&&!p.thought){full+=p.text;r.write(p.text)}}
+  note('ai',full);
+  return r.end()}
+ if(u==='/api/admin/login'&&q.method==='POST'){
+  if(limit('l'+ip,5,9e5)||limit('lall',30,9e5))return send(r,429,{error:'Trop de tentatives. Réessayez dans 15 minutes.'});
+  const {code}=await body(q,2000);
+  if(!crypto.timingSafeEqual(hash(code),hash(ADMIN_SECRET))){db.audit.unshift({at:new Date().toISOString(),ip,what:'échec de connexion'});db.audit.length=Math.min(db.audit.length,200);save();return send(r,401,{error:'Code incorrect.'})}
+  const t=crypto.randomBytes(32).toString('hex');sessions.set(t,Date.now()+18e5);return send(r,200,{token:t})}
+ if(u.startsWith('/api/admin/')){
+  if(!(sessions.get(q.headers.authorization)>Date.now()))return send(r,401,{error:'Session expirée.'});
+  if(q.method==='GET')return send(r,200,view());
+  const b=await body(q,4e5);
+  if(u.endsWith('/save'))commit(b.config,ip,'modification');
+  else if(u.endsWith('/rollback')&&db.history[b.index])commit(db.history[b.index].config,ip,'restauration');
+  else if(u.endsWith('/key')){db.apiKey=String(b.key||'').trim().slice(0,200);db.audit.unshift({at:new Date().toISOString(),ip,what:'clé API modifiée'});save()}
+  else if(u.endsWith('/user')&&Object.hasOwn(db.users,b.email)){const x=db.users[b.email];
+   if(b.action==='delete')delete db.users[b.email];else if(b.action==='block')x.blocked=!x.blocked;else if(b.action==='verify')x.verified=!x.verified;else if(b.action==='premium')x.premiumUntil=x.premiumUntil>Date.now()?0:Date.now()+2592e6;
+   db.audit.unshift({at:new Date().toISOString(),ip,what:b.action+' '+b.email});save()}
+  else return send(r,400,{error:'Demande invalide.'});
+  return send(r,200,view())}
+ send(r,404,{error:'Introuvable'})
+}catch(e){console.error(e.message);r.headersSent?r.destroy():send(r,400,{error:'Demande impossible.'})}
+}).listen(PORT,()=>console.log('Joyce IA : http://localhost:'+PORT));
